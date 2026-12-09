@@ -1,0 +1,65 @@
+{
+  "seed_revision": 1,
+  "layers": [
+    {
+      "exp_id": "EXP_SAVILE_ARMHOLE_V2",
+      "layer_id": "layer_shoulder_pad",
+      "exclusivity_domain": "dom_upper_block_core",
+      "pattern_block": "BLK_HIGH_ARMHOLE_SLIM",
+      "priority_rank": 90,
+      "layer_weight": 0.85,
+      "is_orthogonal": false,
+      "start_utc": "2026-12-01T00:00:00Z",
+      "end_utc": "2026-12-31T00:00:00Z",
+      "traffic_bps": 5000,
+      "salt": "salt_shoulder_armhole_2026",
+      "variants": ["control_classic", "high_armhole_taper"],
+      "guardrail_cap": 0.085
+    },
+    {
+      "exp_id": "EXP_NEAPOLITAN_SPALLA_V1",
+      "layer_id": "layer_shoulder_pad",
+      "exclusivity_domain": "dom_upper_block_core",
+      "pattern_block": "BLK_SOFT_NEAPOLITAN",
+      "priority_rank": 70,
+      "layer_weight": 0.92,
+      "is_orthogonal": false,
+      "start_utc": "2026-12-01T00:00:00Z",
+      "end_utc": "2026-12-31T00:00:00Z",
+      "traffic_bps": 5000,
+      "salt": "salt_spalla_camica_2026",
+      "variants": ["control_classic", "soft_spalla_natural"],
+      "guardrail_cap": 0.080
+    },
+    {
+      "exp_id": "EXP_DROP_WAIST_TAPER_V3",
+      "layer_id": "layer_drop_taper",
+      "exclusivity_domain": "dom_torso_drop_layer",
+      "pattern_block": "BLK_DROP_SUPPRESSION",
+      "priority_rank": 80,
+      "layer_weight": 0.78,
+      "is_orthogonal": true,
+      "start_utc": "2026-12-01T00:00:00Z",
+      "end_utc": "2026-12-31T00:00:00Z",
+      "traffic_bps": 6000,
+      "salt": "salt_drop_taper_v3",
+      "variants": ["std_drop", "sculpted_waist_suppression"],
+      "guardrail_cap": 0.090
+    },
+    {
+      "exp_id": "EXP_FULL_CANVAS_CHEST_V1",
+      "layer_id": "layer_canvas_drape",
+      "exclusivity_domain": "dom_canvas_structure",
+      "pattern_block": "BLK_FULL_CANVAS_DRAPE",
+      "priority_rank": 65,
+      "layer_weight": 0.65,
+      "is_orthogonal": true,
+      "start_utc": "2026-12-05T00:00:00+08:00",
+      "end_utc": "2026-12-25T00:00:00+08:00",
+      "traffic_bps": 4000,
+      "salt": "salt_canvas_drape_2026",
+      "variants": ["half_canvas_std", "full_canvas_horsehair"],
+      "guardrail_cap": 0.075
+    }
+  ]
+}

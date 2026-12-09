@@ -1,0 +1,44 @@
+[
+  {
+    "order_id": "\ufeffORD-20261206-001",
+    "fitter_id": "FTR\u200b-SH-019",
+    "atelier_id": "ATELIER_BUND_01",
+    "timestamp": "2026-12-06T16:30:00+08:00",
+    "chest_cm": "１０２．５cm",
+    "waist_cm": "８６．０cm",
+    "shoulder_slope_deg": "+2.4°",
+    "posture_code": "STANDARD",
+    "garment_cut": "SAVILE_ROW",
+    "canvas_grade": "FULL_CANVAS",
+    "risk_logits": [11.5, -1.8, -3.2],
+    "alteration_rate": 0.042
+  },
+  {
+    "order_id": "ORD-20261206-002",
+    "fitter_id": "FTR-BJ-044",
+    "atelier_id": "ATELIER_SANLITUN_02",
+    "timestamp": "2026-12-06T09:15:00Z",
+    "chest_cm": "98.0",
+    "waist_cm": "84.5",
+    "shoulder_slope_deg": "3.8deg",
+    "posture_code": "ERECT",
+    "garment_cut": "NEAPOLITAN",
+    "canvas_grade": "HALF_CANVAS",
+    "risk_logits": [0.15, -0.05, -0.10],
+    "alteration_rate": 0.068
+  },
+  {
+    "order_id": "ORD-20261206-003",
+    "fitter_id": "FTR-GZ-008",
+    "atelier_id": "ATELIER_ZHUJIANG_03",
+    "timestamp": "2026-12-31T00:00:00Z",
+    "chest_cm": "116.0",
+    "waist_cm": "108.0",
+    "shoulder_slope_deg": "-4.5",
+    "posture_code": "STOOPED",
+    "garment_cut": "STRUCTURED_BRITISH",
+    "canvas_grade": "FULL_CANVAS",
+    "risk_logits": [-9.0, -10.5, -11.2],
+    "alteration_rate": 0.142
+  }
+]

@@ -1,0 +1,63 @@
+{
+  "overlapping_flights": [
+    {
+      "exp_id": "EXP_LAPEL_ROLL_A",
+      "layer_id": "layer_lapel_roll",
+      "exclusivity_domain": "dom_lapel_geometry",
+      "start_utc": "2026-12-01T00:00:00Z",
+      "end_utc": "2026-12-10T00:00:00Z",
+      "traffic_bps": 5000,
+      "salt": "lapel_roll_a",
+      "variants": ["std_roll", "high_gorge_roll"]
+    },
+    {
+      "exp_id": "EXP_LAPEL_ROLL_B",
+      "layer_id": "layer_lapel_roll",
+      "exclusivity_domain": "dom_lapel_geometry",
+      "start_utc": "2026-12-09T16:00:00-08:00",
+      "end_utc": "2026-12-20T00:00:00Z",
+      "traffic_bps": 5000,
+      "salt": "lapel_roll_b",
+      "variants": ["std_roll", "wide_peak_roll"]
+    },
+    {
+      "exp_id": "EXP_LAPEL_ROLL_CONTIGUOUS",
+      "layer_id": "layer_lapel_roll",
+      "exclusivity_domain": "dom_lapel_geometry",
+      "start_utc": "2026-12-20T00:00:00Z",
+      "end_utc": "2026-12-28T00:00:00Z",
+      "traffic_bps": 5000,
+      "salt": "lapel_roll_c",
+      "variants": ["std_roll", "soft_notch_roll"]
+    }
+  ],
+  "unordered_candidates": [
+    {
+      "exp_id": "EXP_Z_ARCHIVE",
+      "layer_id": "layer_shoulder_pad",
+      "exclusivity_domain": "dom_upper_block_core",
+      "pattern_block": "BLK_CORP_STRUCTURED",
+      "priority_rank": 70,
+      "layer_weight": 0.95,
+      "is_orthogonal": false
+    },
+    {
+      "exp_id": "EXP_A_PRIMARY",
+      "layer_id": "layer_shoulder_pad",
+      "exclusivity_domain": "dom_upper_block_core",
+      "pattern_block": "BLK_HIGH_ARMHOLE_SLIM",
+      "priority_rank": 90,
+      "layer_weight": 0.60,
+      "is_orthogonal": false
+    },
+    {
+      "exp_id": "EXP_M_TIEBREAK",
+      "layer_id": "layer_shoulder_pad",
+      "exclusivity_domain": "dom_upper_block_core",
+      "pattern_block": "BLK_SOFT_NEAPOLITAN",
+      "priority_rank": 90,
+      "layer_weight": 0.85,
+      "is_orthogonal": false
+    }
+  ]
+}

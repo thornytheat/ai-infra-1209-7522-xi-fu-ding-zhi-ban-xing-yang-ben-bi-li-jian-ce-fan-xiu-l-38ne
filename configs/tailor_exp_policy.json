@@ -1,0 +1,21 @@
+{
+  "policy_version": "2026.12.1",
+  "baseline_block": "baseline_bespoke_block",
+  "srm_alpha": 0.001,
+  "welford_eps": 1e-12,
+  "breaker_guardrails": {
+    "max_alteration_rate": 0.085,
+    "max_helmholtz_energy": -2.5,
+    "max_z_norm": 3.5,
+    "temperature": 1.0
+  },
+  "uplift_guardrails": {
+    "max_allowed_alteration_delta": 0.015,
+    "max_ece": 0.08,
+    "min_orders_per_cohort": 20
+  },
+  "bucketing": {
+    "modulo": 10000,
+    "hash_algorithm": "sha256"
+  }
+}

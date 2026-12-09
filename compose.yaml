@@ -1,0 +1,16 @@
+services:
+  tailor-fit-ab:
+    build: .
+    container_name: tailor_fit_ab
+    environment:
+      TAILOR_FIT_HOST: "0.0.0.0"
+      TAILOR_FIT_PORT: "8000"
+      TAILOR_FIT_DB_PATH: "/tmp/tailor_fit_ab.sqlite3"
+      TAILOR_FIT_EXPORT_DIR: "/tmp/tailor_fit_exports"
+    ports:
+      - "20022:8000"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

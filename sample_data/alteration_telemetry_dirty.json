@@ -1,0 +1,72 @@
+{
+  "srm_observations": [
+    {"variant": "control_classic", "observed_count": 4980, "expected_ratio": 0.5},
+    {"variant": "high_armhole_taper", "observed_count": 5020, "expected_ratio": 0.5}
+  ],
+  "srm_skewed_observations": [
+    {"variant": "control_classic", "observed_count": 5840, "expected_ratio": 0.5},
+    {"variant": "high_armhole_taper", "observed_count": 4160, "expected_ratio": 0.5}
+  ],
+  "offset_alteration_series": [
+    100000.041, 100000.043, 100000.039, 100000.045, 100000.042, 100000.040
+  ],
+  "constant_zero_var_series": [
+    100000.05, 100000.05, 100000.05, 100000.05, 100000.05
+  ],
+  "uplift_cohorts": {
+    "healthy": {
+      "control": {
+        "cohort_name": "control_classic",
+        "fit_successes": 182,
+        "alterations": 18,
+        "total_orders": 200,
+        "predicted_probs": [0.09, 0.08, 0.09, 0.07, 0.08, 0.09, 0.08, 0.09, 0.07, 0.08],
+        "actual_labels": [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+      },
+      "treatment": {
+        "cohort_name": "high_armhole_taper",
+        "fit_successes": 191,
+        "alterations": 9,
+        "total_orders": 200,
+        "predicted_probs": [0.05, 0.04, 0.06, 0.05, 0.04],
+        "actual_labels": [0, 0, 0, 0, 0]
+      }
+    },
+    "empty_treatment": {
+      "control": {
+        "cohort_name": "control_classic",
+        "fit_successes": 45,
+        "alterations": 5,
+        "total_orders": 50,
+        "predicted_probs": [0.1],
+        "actual_labels": [0]
+      },
+      "treatment": {
+        "cohort_name": "new_cut",
+        "fit_successes": 0,
+        "alterations": 0,
+        "total_orders": 0,
+        "predicted_probs": [],
+        "actual_labels": []
+      }
+    },
+    "all_negative": {
+      "control": {
+        "cohort_name": "control_classic",
+        "fit_successes": 0,
+        "alterations": 30,
+        "total_orders": 30,
+        "predicted_probs": [0.9, 0.9],
+        "actual_labels": [1, 1]
+      },
+      "treatment": {
+        "cohort_name": "experimental_cut",
+        "fit_successes": 0,
+        "alterations": 25,
+        "total_orders": 25,
+        "predicted_probs": [0.9, 0.9],
+        "actual_labels": [1, 1]
+      }
+    }
+  }
+}
