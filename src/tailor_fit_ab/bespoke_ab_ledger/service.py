@@ -28,9 +28,21 @@ class LedgerBackingStore(Protocol):
         block_id: str,
         config_hash: str,
         payload_dict: dict[str, Any],
+        voucher: str | None = None,
+        batch_id: str | None = None,
     ) -> dict[str, Any]: ...
 
     def fetch_ledger_frames(self, limit: int = 500) -> list[dict[str, Any]]: ...
+
+
+def compute_voucher_id(batch_id: str, order_id: str, event_type: str) -> str:
+    """Stable idempotency voucher for a batch submission retried after a timeout."""
+    body = json.dumps(
+        {"batch_id": batch_id, "order_id": order_id, "event_type": event_type},
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
 
 
 def compute_frame_hash(
@@ -68,6 +80,7 @@ class BespokeAbLedger:
     def __init__(self, store: LedgerBackingStore | None = None) -> None:
         self._store = store
         self._memory_frames: list[dict[str, Any]] = []
+        self._memory_vouchers: dict[str, dict[str, Any]] = {}
         self._summary_cache: dict[str, ChainAuditResult] = {}
         self._active_config_hash: str = ""
         self._invalidation_count: int = 0
@@ -96,12 +109,39 @@ class BespokeAbLedger:
         block_id: str,
         config_hash: str,
         payload: dict[str, Any],
+        voucher: str | None = None,
+        batch_id: str | None = None,
     ) -> LedgerRecord:
+        """Append a chained record; a retried ``voucher`` replays the original record.
+
+        The voucher keeps a timed-out batch retry idempotent: the second
+        submission returns the first record (same seq_no/entry_hash) rather than
+        appending a duplicate frame.
+        """
         if not event_type.strip() or not order_id.strip():
             raise LedgerIntegrityError("event_type and order_id must be non-empty")
 
         self._summary_cache.clear()
         self._active_config_hash = config_hash
+
+        if voucher is not None and self._store is None:
+            replay = self._memory_vouchers.get(voucher)
+            if replay is not None:
+                parsed_payload = json.loads(replay["payload_json"])
+                return LedgerRecord(
+                    seq_no=int(replay["seq_no"]),
+                    event_type=str(replay["event_type"]),
+                    order_id=str(replay["order_id"]),
+                    exp_id=str(replay["exp_id"]),
+                    block_id=str(replay["block_id"]),
+                    config_hash=str(replay["config_hash"]),
+                    payload=parsed_payload,
+                    recorded_utc=str(replay["recorded_utc"]),
+                    prev_hash=str(replay["prev_hash"]),
+                    entry_hash=str(replay["entry_hash"]),
+                    voucher=voucher,
+                    idempotent_replay=True,
+                )
 
         if self._store is not None:
             raw = self._store.append_ledger_frame(
@@ -111,8 +151,11 @@ class BespokeAbLedger:
                 block_id=block_id,
                 config_hash=config_hash,
                 payload_dict=payload,
+                voucher=voucher,
+                batch_id=batch_id,
             )
             parsed_payload = json.loads(raw["payload_json"])
+            replayed = bool(raw.get("idempotent_replay", False))
         else:
             prev_hash = self._memory_frames[-1]["entry_hash"] if self._memory_frames else GENESIS_ANCHOR
             seq_no = len(self._memory_frames) + 1
@@ -142,7 +185,10 @@ class BespokeAbLedger:
                 "entry_hash": entry_hash,
             }
             self._memory_frames.append(raw)
+            if voucher is not None:
+                self._memory_vouchers[voucher] = raw
             parsed_payload = dict(payload)
+            replayed = False
 
         return LedgerRecord(
             seq_no=int(raw["seq_no"]),
@@ -155,6 +201,9 @@ class BespokeAbLedger:
             recorded_utc=str(raw["recorded_utc"]),
             prev_hash=str(raw["prev_hash"]),
             entry_hash=str(raw["entry_hash"]),
+            voucher=voucher,
+            idempotent_replay=replayed,
+            stale_fenced=bool(parsed_payload.get("stale_fenced", False)),
         )
 
     def _raw_frames(self, limit: int = 1000) -> list[dict[str, Any]]:
@@ -177,6 +226,8 @@ class BespokeAbLedger:
                     recorded_utc=str(raw["recorded_utc"]),
                     prev_hash=str(raw["prev_hash"]),
                     entry_hash=str(raw["entry_hash"]),
+                    voucher=raw.get("voucher"),
+                    stale_fenced=bool(raw.get("stale_fenced", False)),
                 )
             )
         return records

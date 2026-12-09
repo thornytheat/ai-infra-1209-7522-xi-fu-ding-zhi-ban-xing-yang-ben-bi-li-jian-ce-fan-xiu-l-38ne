@@ -10,9 +10,13 @@ from typing import Any, Sequence
 from tailor_fit_ab.alter_fault_breaker.contracts import (
     BreakerEvaluationRequest,
     BreakerGuardrailConfig,
+    BreakerOrderObservation,
 )
 from tailor_fit_ab.alter_fault_breaker.service import AlterFaultBreaker
-from tailor_fit_ab.bespoke_ab_ledger.service import BespokeAbLedger
+from tailor_fit_ab.bespoke_ab_ledger.service import (
+    BespokeAbLedger,
+    compute_voucher_id,
+)
 from tailor_fit_ab.bespoke_req_router.service import (
     BespokeRequestRouter,
     build_flight_windows,
@@ -34,6 +38,11 @@ from tailor_fit_ab.tailor_ab_probe.service import TailorAbProbe
 from tailor_fit_ab.tailor_uplift_eval.service import (
     TailorUpliftEvaluator,
     cohort_from_dict,
+)
+from tailor_fit_ab.suit_rollback_adjudicator.contracts import AtelierCohortEvidence
+from tailor_fit_ab.suit_rollback_adjudicator.service import (
+    AdjudicationPolicy,
+    AtelierRollbackAdjudicator,
 )
 
 
@@ -88,6 +97,13 @@ class TailorFitOrchestrator:
             max_allowed_alter_delta=float(u_cfg["max_allowed_alteration_delta"]),
             max_ece=float(u_cfg["max_ece"]),
             min_orders_per_cohort=int(u_cfg["min_orders_per_cohort"]),
+        )
+        self.rollback_adjudicator = AtelierRollbackAdjudicator(
+            AdjudicationPolicy(
+                max_alteration_rate=self.breaker_config.max_alteration_rate,
+                min_orders_per_cohort=int(u_cfg["min_orders_per_cohort"]),
+                baseline_block=str(self.policy["baseline_block"]),
+            )
         )
         self.ledger = BespokeAbLedger(store=self.store)
         self.registry = SuitExpRegistry(
@@ -186,20 +202,139 @@ class TailorFitOrchestrator:
             risk_logits=tuple(float(x) for x in payload["risk_logits"]),
             telemetry_z_norm=float(payload.get("telemetry_z_norm", 0.0)),
             sample_count=int(payload.get("sample_count", 1)),
+            observed_rev=int(payload["observed_rev"]) if payload.get("observed_rev") is not None else None,
+            observed_config_hash=payload.get("observed_config_hash"),
         )
-        cert = self.breaker.evaluate(req, config=cfg)
+        # Fence late reports from a superseded version so they cannot trip the
+        # block currently in service (e.g. a rework arriving after rollback).
+        current = self.registry.get_experiment(req.exp_id)
+        active_rev = current.rev_no if current is not None else None
+        current_block = current.active_block if current is not None else None
+        # A late rework aimed at a block retired by rollback/trip must not alert
+        # or stop the version now in service.  Explicit stale rev/hash markers
+        # (below, in the breaker) fence the concurrent rollout/rollback case.
+        force_fence = (
+            current is not None
+            and current.status in ("ROLLED_BACK", "TRIPPED")
+            and current_block is not None
+            and req.candidate_block != current_block
+        )
+        # When the experiment has an explicitly active block, only assessments
+        # of that block may trip it.
+        if (
+            current is not None
+            and current.status == "ACTIVE"
+            and current_block is not None
+            and req.candidate_block != current_block
+        ):
+            force_fence = True
+        cert = self.breaker.evaluate(
+            req,
+            config=cfg,
+            active_rev=active_rev,
+            active_config_hash=cfg.config_hash,
+            current_block=current_block,
+            force_fence=force_fence,
+        )
+        # Re-check the live revision: if a concurrent rollout/rollback landed
+        # while this assessment was computing, the assessment is stale and must
+        # not stop the version now in service.
+        latest = self.registry.get_experiment(req.exp_id)
+        if (
+            latest is not None
+            and cert.stale_fenced is False
+            and (
+                (active_rev is not None and latest.rev_no > active_rev)
+                or (current_block is not None and latest.active_block != current_block)
+            )
+        ):
+            cert = self.breaker.evaluate(
+                req,
+                config=cfg,
+                active_rev=latest.rev_no,
+                active_config_hash=cfg.config_hash,
+                current_block=latest.active_block,
+                force_fence=True,
+            )
+        if cert.stale_fenced:
+            event_type = "BREAKER_FENCED_STALE"
+        else:
+            event_type = "BREAKER_TRIP" if cert.tripped else "BREAKER_PASS"
+        ledger_payload = cert.to_dict()
+        ledger_payload["stale_fenced"] = cert.stale_fenced
         ledger_rec = self.ledger.record_event(
-            event_type="BREAKER_TRIP" if cert.tripped else "BREAKER_PASS",
+            event_type=event_type,
             order_id=cert.order_id,
             exp_id=cert.exp_id,
             block_id=cert.effective_block,
             config_hash=cfg.config_hash,
-            payload=cert.to_dict(),
+            payload=ledger_payload,
+            voucher=payload.get("voucher"),
+            batch_id=payload.get("batch_id"),
         )
         return {
             "certificate": cert.to_dict(),
             "ledger_seq": ledger_rec.seq_no,
             "ledger_entry_hash": ledger_rec.entry_hash,
+            "idempotent_replay": ledger_rec.idempotent_replay,
+        }
+
+    def evaluate_alteration_batch(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Settle a whole alteration batch; a timed-out retry reuses its voucher.
+
+        Retries carry the original ``voucher``/``batch_id`` so the ledger frame
+        is written exactly once and the retry returns the original receipt.
+        """
+        raw_observations = payload.get("observations", ())
+        cfg = self._current_breaker_config()
+        exp_id = str(payload.get("exp_id", "EXP_BATCH"))
+        candidate_block = str(payload.get("candidate_block", self.policy["baseline_block"]))
+        current = self.registry.get_experiment(exp_id)
+        active_rev = current.rev_no if current is not None else None
+        active_block = current.active_block if current is not None else candidate_block
+        acc = self.breaker.new_batch_accumulator(
+            config=cfg,
+            active_rev=active_rev,
+        )
+        # Stream each observation straight into the fixed-size accumulator.
+        for raw in raw_observations:
+            acc.add_observation(
+                BreakerOrderObservation(
+                    order_id=str(raw["order_id"]),
+                    alteration_rate=float(raw["alteration_rate"]),
+                    sample_count=int(raw.get("sample_count", 1)),
+                    risk_logits=tuple(float(x) for x in raw.get("risk_logits", ())),
+                    telemetry_z_norm=float(raw.get("telemetry_z_norm", 0.0)),
+                    observed_rev=(
+                        int(raw["observed_rev"])
+                        if raw.get("observed_rev") is not None
+                        else None
+                    ),
+                    config_hash=raw.get("config_hash"),
+                )
+            )
+        verdict = acc.verdict(active_block)
+
+        batch_id = payload.get("batch_id")
+        voucher = payload.get("voucher")
+        if voucher is None and batch_id:
+            voucher = compute_voucher_id(str(batch_id), exp_id, "BREAKER_BATCH")
+        ledger_rec = self.ledger.record_event(
+            event_type="BREAKER_BATCH",
+            order_id=str(payload.get("batch_id", "BATCH-UNLABELED")),
+            exp_id=exp_id,
+            block_id=verdict.effective_block,
+            config_hash=cfg.config_hash,
+            payload=verdict.to_dict(),
+            voucher=str(voucher) if voucher is not None else None,
+            batch_id=str(batch_id) if batch_id is not None else None,
+        )
+        return {
+            "verdict": verdict.to_dict(),
+            "ledger_seq": ledger_rec.seq_no,
+            "ledger_entry_hash": ledger_rec.entry_hash,
+            "voucher": ledger_rec.voucher,
+            "idempotent_replay": ledger_rec.idempotent_replay,
         }
 
     def run_pipeline_for_request(self, raw_req: dict[str, Any]) -> dict[str, Any]:
@@ -215,6 +350,10 @@ class TailorFitOrchestrator:
                 "alteration_rate": alt_rate,
                 "risk_logits": logits,
                 "telemetry_z_norm": z_norm,
+                "observed_config_hash": raw_req.get("observed_config_hash"),
+                "observed_rev": raw_req.get("observed_rev"),
+                "voucher": raw_req.get("voucher"),
+                "batch_id": raw_req.get("batch_id"),
             }
         )
         return {
@@ -254,6 +393,62 @@ class TailorFitOrchestrator:
         ctrl = cohort_from_dict(control_dict)
         trt = cohort_from_dict(treatment_dict)
         return self.uplift_eval.evaluate(ctrl, trt).to_dict()
+
+    def run_sharded_uplift(
+        self,
+        control_shards: Sequence[dict[str, Any]],
+        treatment_shards: Sequence[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Evaluate chunked cohorts exactly as the whole batch."""
+        return self.uplift_eval.evaluate_sharded(
+            [cohort_from_dict(s) for s in control_shards],
+            [cohort_from_dict(s) for s in treatment_shards],
+        ).to_dict()
+
+    def adjudicate_rollbacks(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Adjudicate which atelier+block pairs roll back, fencing stale revisions."""
+        actives = {
+            str(rec.exp_id): rec.rev_no for rec in self.registry.list_experiments()
+        }
+        evidences = [
+            AtelierCohortEvidence(
+                atelier_id=str(raw["atelier_id"]),
+                exp_id=str(raw["exp_id"]),
+                block_id=str(raw["block_id"]),
+                control_orders=int(raw["control_orders"]),
+                control_alterations=int(raw["control_alterations"]),
+                treatment_orders=int(raw["treatment_orders"]),
+                treatment_alterations=int(raw["treatment_alterations"]),
+                treatment_fit_successes=int(raw.get("treatment_fit_successes", 0)),
+                control_fit_successes=int(raw.get("control_fit_successes", 0)),
+                observed_rev=(
+                    int(raw["observed_rev"])
+                    if raw.get("observed_rev") is not None
+                    else None
+                ),
+                config_hash=raw.get("config_hash"),
+                borrowed_orders=int(raw.get("borrowed_orders", 0)),
+                borrowed_alterations=int(raw.get("borrowed_alterations", 0)),
+                borrowed_source_count=int(raw.get("borrowed_source_count", 0)),
+            )
+            for raw in payload.get("evidences", ())
+        ]
+        report = self.rollback_adjudicator.adjudicate_many(
+            evidences,
+            active_revs=actives,
+            active_config_hash=self.active_config_hash(),
+        )
+        self.ledger.record_event(
+            event_type="ROLLBACK_ADJUDICATION",
+            order_id=str(payload.get("job_id", "ADJUDICATION-JOB")),
+            exp_id="EXP_ROLLBACK_ADJUDICATION",
+            block_id=str(self.policy["baseline_block"]),
+            config_hash=self.active_config_hash(),
+            payload=report.to_dict(),
+            voucher=payload.get("voucher"),
+            batch_id=payload.get("batch_id"),
+        )
+        return report.to_dict()
 
     def run_demo_workflow(self) -> dict[str, Any]:
         requests = load_json_resource(self.sample_dir / "tailor_measure_requests.json")

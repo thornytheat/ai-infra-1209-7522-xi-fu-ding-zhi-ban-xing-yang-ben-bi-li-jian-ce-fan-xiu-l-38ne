@@ -123,6 +123,17 @@ class SuitWalStore:
                 );
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS suit_ledger_vouchers (
+                    voucher TEXT PRIMARY KEY,
+                    batch_id TEXT NOT NULL,
+                    seq_no INTEGER NOT NULL,
+                    entry_hash TEXT NOT NULL,
+                    recorded_utc TEXT NOT NULL
+                );
+                """
+            )
             conn.execute("COMMIT;")
         except Exception:
             conn.execute("ROLLBACK;")
@@ -315,12 +326,40 @@ class SuitWalStore:
         block_id: str,
         config_hash: str,
         payload_dict: dict[str, Any],
+        voucher: str | None = None,
+        batch_id: str | None = None,
     ) -> dict[str, Any]:
+        """Append one hash-chained ledger frame, optionally with an idempotency voucher.
+
+        A retried submission that reuses the same ``voucher`` resolves to the
+        originally recorded frame instead of appending a duplicate, so a
+        timed-out batch retry takes effect exactly once.
+        """
         now = utc_now_iso()
         payload_json = json.dumps(payload_dict, sort_keys=True, ensure_ascii=False)
         conn = self._connect(self.active_db_path)
         try:
             conn.execute("BEGIN IMMEDIATE;")
+            if voucher is not None:
+                existing = conn.execute(
+                    "SELECT seq_no, entry_hash FROM suit_ledger_vouchers WHERE voucher = ?;",
+                    (voucher,),
+                ).fetchone()
+                if existing is not None:
+                    replay = conn.execute(
+                        "SELECT * FROM suit_ledger_frames WHERE seq_no = ?;",
+                        (int(existing["seq_no"]),),
+                    ).fetchone()
+                    conn.execute("COMMIT;")
+                    if replay is None:
+                        raise StorageContractError(
+                            f"Voucher {voucher} references a missing ledger frame"
+                        )
+                    frame = dict(replay)
+                    frame["idempotent_replay"] = True
+                    frame["voucher"] = voucher
+                    return frame
+
             last = conn.execute(
                 "SELECT seq_no, entry_hash FROM suit_ledger_frames ORDER BY seq_no DESC LIMIT 1;"
             ).fetchone()
@@ -364,6 +403,15 @@ class SuitWalStore:
                     entry_hash,
                 ),
             )
+            if voucher is not None:
+                conn.execute(
+                    """
+                    INSERT INTO suit_ledger_vouchers (
+                        voucher, batch_id, seq_no, entry_hash, recorded_utc
+                    ) VALUES (?, ?, ?, ?, ?);
+                    """,
+                    (voucher, batch_id or "", next_seq, entry_hash, now),
+                )
             conn.execute("COMMIT;")
             return {
                 "seq_no": next_seq,
@@ -376,6 +424,8 @@ class SuitWalStore:
                 "recorded_utc": now,
                 "prev_hash": prev_hash,
                 "entry_hash": entry_hash,
+                "idempotent_replay": False,
+                "voucher": voucher,
             }
         except Exception:
             conn.execute("ROLLBACK;")

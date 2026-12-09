@@ -57,6 +57,33 @@ class CohortOutcome:
 
 
 @dataclass(frozen=True)
+class UpliftBatch:
+    """A chunked evaluation payload that may arrive out of order or with empty shards.
+
+    Each shard is validated independently; an empty shard (zero orders, no
+    samples) is an accepted no-op so that chunk boundaries never change the
+    final verdict.
+    """
+
+    control_shards: tuple[CohortOutcome, ...]
+    treatment_shards: tuple[CohortOutcome, ...]
+    control_name: str = "control"
+    treatment_name: str = "treatment"
+
+    def validate(self) -> None:
+        if not isinstance(self.control_shards, (tuple, list)) or not isinstance(
+            self.treatment_shards, (tuple, list)
+        ):
+            raise UpliftValidationError("UpliftBatch shards must be sequences")
+        if not isinstance(self.control_name, str) or not self.control_name.strip():
+            raise UpliftValidationError("control_name must be non-empty")
+        if not isinstance(self.treatment_name, str) or not self.treatment_name.strip():
+            raise UpliftValidationError("treatment_name must be non-empty")
+        for shard in (*self.control_shards, *self.treatment_shards):
+            shard.validate()
+
+
+@dataclass(frozen=True)
 class UpliftReport:
     status_code: str
     control_fit_rate: float

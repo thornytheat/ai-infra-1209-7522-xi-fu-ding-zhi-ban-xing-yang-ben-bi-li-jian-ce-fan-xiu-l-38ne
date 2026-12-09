@@ -6,9 +6,11 @@ import unittest
 
 from tailor_fit_ab.tailor_uplift_eval.contracts import (
     CohortOutcome,
+    UpliftBatch,
     UpliftValidationError,
 )
 from tailor_fit_ab.tailor_uplift_eval.service import (
+    CalibrationAccumulator,
     TailorUpliftEvaluator,
     compute_brier_score,
     compute_ece_score,
@@ -88,6 +90,85 @@ class TestTailorUpliftEval(unittest.TestCase):
             CohortOutcome("bad", 25, 0, 20).validate()
         with self.assertRaises(UpliftValidationError):
             CohortOutcome("bad", 5, 0, 10, (0.5,), (0, 1)).validate()
+
+    def test_sharded_matches_whole_batch_regardless_of_order_and_empty_shards(self) -> None:
+        ctrl = CohortOutcome(
+            "control_classic", 182, 18, 200,
+            (0.09, 0.08, 0.09, 0.07, 0.08, 0.09, 0.08, 0.09, 0.07, 0.08),
+            (0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+        )
+        trt = CohortOutcome(
+            "high_armhole_taper", 191, 9, 200,
+            (0.05, 0.04, 0.06, 0.05, 0.04), (0, 0, 0, 0, 0),
+        )
+        whole = self.evaluator.evaluate(ctrl, trt)
+
+        ctrl_shards = (
+            CohortOutcome("control_classic", 0, 0, 0),
+            CohortOutcome("control_classic", 60, 6, 70, (0.09, 0.08, 0.09), (0, 0, 0)),
+            CohortOutcome("control_classic", 122, 12, 130, (0.07, 0.08, 0.09, 0.08, 0.09, 0.07, 0.08), (0, 0, 0, 0, 0, 0, 1)),
+        )
+        trt_shards = (
+            CohortOutcome("high_armhole_taper", 191, 9, 200, (0.05, 0.04, 0.06, 0.05, 0.04), (0, 0, 0, 0, 0)),
+            CohortOutcome("high_armhole_taper", 0, 0, 0),
+        )
+        # Any chunk order, empty shards included, must reproduce the whole report.
+        batched = self.evaluator.evaluate_sharded(ctrl_shards, trt_shards)
+        self.assertEqual(whole.to_dict(), batched.to_dict())
+
+        reordered = self.evaluator.evaluate_batch(
+            UpliftBatch(
+                control_shards=tuple(reversed(ctrl_shards)),
+                treatment_shards=tuple(reversed(trt_shards)),
+            )
+        )
+        self.assertEqual(whole.to_dict(), reordered.to_dict())
+
+    def test_empty_shards_do_not_flip_empty_cohort_status(self) -> None:
+        rep = self.evaluator.evaluate_sharded(
+            [CohortOutcome("ctrl", 0, 0, 0)],
+            [CohortOutcome("trt", 0, 0, 0)],
+        )
+        self.assertEqual(rep.status_code, "EMPTY_COHORT")
+
+    def test_merged_calibration_accumulator_is_associative(self) -> None:
+        probs = [0.1, 0.1, 0.9, 0.9]
+        labels = [0, 0, 1, 1]
+        a = CalibrationAccumulator()
+        a.add_samples(probs[:2], labels[:2])
+        b = CalibrationAccumulator()
+        b.add_samples(probs[2:], labels[2:])
+        c = CalibrationAccumulator()
+        c.add_samples(probs, labels)
+        self.assertAlmostEqual(a.merged(b).ece(), c.ece(), places=12)
+        self.assertAlmostEqual(a.merged(b).brier(), c.brier(), places=12)
+
+    def test_100k_streamed_orders_extra_peak_memory_under_16mb(self) -> None:
+        import gc
+        import tracemalloc
+
+        from tailor_fit_ab.tailor_uplift_eval.service import CohortAggregate
+
+        ctrl = CohortAggregate("control_classic")
+        trt = CohortAggregate("high_armhole_taper")
+
+        def fold() -> None:
+            for _ in range(100_000):
+                ctrl.add_counts(1, 0, 1)
+                ctrl.add_order(0.08, 0)
+                trt.add_counts(1, 0, 1)
+                trt.add_order(0.05, 0)
+
+        gc.collect()
+        tracemalloc.start()
+        baseline = tracemalloc.get_traced_memory()[0]
+        fold()
+        rep = self.evaluator.evaluate_aggregates(ctrl, trt)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        self.assertEqual(ctrl.total_orders, 100_000)
+        self.assertEqual(rep.status_code, "UPLIFT_PASSED")
+        self.assertLess((peak - baseline) / (1024 * 1024), 16.0)
 
 
 if __name__ == "__main__":

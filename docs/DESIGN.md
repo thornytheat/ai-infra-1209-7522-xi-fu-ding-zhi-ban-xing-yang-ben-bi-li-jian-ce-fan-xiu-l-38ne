@@ -28,6 +28,11 @@
 | 离线评测遇到空队列或全返修负例桶 | 分母为零崩溃或虚高正提升误导上线 | 显式返回 `EMPTY_COHORT` 与 `ALL_NEGATIVE_BUCKET` 状态码并安全置零分母敏感指标 | `src/tailor_fit_ab/tailor_uplift_eval/service.py` | `tests/test_tailor_uplift_eval.py::TestTailorUpliftEval::test_empty_and_all_negative_cohort_guards` |
 | 分布外稀缺体型与平坦不确定 Logits | 高置信错派试验版型推高成衣返修率 | 采用 Helmholtz 自由能与遥测 Z 范数双门限拒判并自动回切 `baseline_bespoke_block` | `src/tailor_fit_ab/alter_fault_breaker/service.py` | `tests/test_alter_fault_breaker.py::TestAlterFaultBreaker::test_helmholtz_free_energy_and_znorm_ood_trip` |
 | 实验发版/熔断/回滚后缓存未同步更新 | 下游仲裁、熔断与台账继续读取陈旧配置 | 注册中心更新 `config_hash` 后同步失效 `block_ortho_matrix`、`alter_fault_breaker`、`bespoke_ab_ledger` 缓存 | `src/tailor_fit_ab/suit_exp_registry/service.py` | `tests/test_suit_exp_registry.py::TestSuitExpRegistry::test_transition_invalidates_downstream_caches` |
+| 评估拆批、乱序、夹空片 | 分批结果与整批漂移，熔断翻转 | 整数定点可合并聚合（计数/校准直方图），按样本加权结算整批 | `src/tailor_fit_ab/tailor_uplift_eval/service.py`、`src/tailor_fit_ab/alter_fault_breaker/service.py` | `tests/test_tailor_uplift_eval.py`、`tests/test_batched_breaker_voucher.py` |
+| 十万单批次内存膨胀 | 额外峰值内存超限 | 聚合仅保留常数计数器与 `O(num_bins)` 直方图，流式消费 | 同上 | `tests/test_batched_breaker_voucher.py::TestBatchedBreaker::test_100k_orders_extra_peak_memory_under_16mb` |
+| 版型回滚后旧版晚到返修 | 旧版返修误触告警/误熔断现用版型 | `observed_rev`/`observed_config_hash` 版本围栏，过期证据仅记账不回切 | `src/tailor_fit_ab/alter_fault_breaker/service.py`、`src/tailor_fit_ab/pipeline.py` | `tests/test_batch_workflows_e2e.py` |
+| 同批超时重试重复记账 | 台账重复帧、凭证漂移 | `voucher` 幂等重放首条台账记录，不追加重复帧 | `src/tailor_fit_ab/suit_wal_store.py`、`src/tailor_fit_ab/bespoke_ab_ledger/service.py` | `tests/test_batched_breaker_voucher.py::TestVoucherIdempotency` |
+| 小店对照样本不足 / 借店样本掩盖尖峰 | 错失裁衣或掩盖本地返修尖峰 | 门店级裁决：本地尖峰优先、小店立即裁决、借店样本仅作佐证 | `src/tailor_fit_ab/suit_rollback_adjudicator/service.py` | `tests/test_suit_rollback_adjudicator.py` |
 
 ## 4. 核心一致性与工程不变式
 - **版本单调与缓存一致性**：每次实验状态变迁在单事务内递增 `rev_no` 并重算 `config_hash`，提交后立即失效下游三个配置缓存，消除跨阶段配置错位。

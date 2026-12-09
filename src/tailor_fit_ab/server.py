@@ -19,6 +19,7 @@ from tailor_fit_ab.fit_srm_watchdog.contracts import SrmValidationError
 from tailor_fit_ab.fit_srm_watchdog.service import build_observations_from_dicts
 from tailor_fit_ab.pipeline import TailorFitOrchestrator
 from tailor_fit_ab.suit_exp_registry.contracts import RegistryValidationError
+from tailor_fit_ab.suit_rollback_adjudicator.contracts import RollbackAdjudicationError
 from tailor_fit_ab.suit_wal_store import RevisionConflictError, StorageContractError
 from tailor_fit_ab.tailor_ab_probe.contracts import ProbeSuiteConfig, ProbeValidationError
 from tailor_fit_ab.tailor_uplift_eval.contracts import UpliftValidationError
@@ -32,7 +33,10 @@ ROUTE_CATALOG = (
     {"method": "POST", "path": "/api/tailor/layers/arbitrate", "summary": "Arbitrate conflicting pattern-block candidates"},
     {"method": "POST", "path": "/api/tailor/srm/inspect", "summary": "Inspect SRM chi-square and Welford telemetry"},
     {"method": "POST", "path": "/api/tailor/breaker/evaluate", "summary": "Evaluate alteration rate and Helmholtz OOD breaker"},
+    {"method": "POST", "path": "/api/tailor/breaker/batch", "summary": "Settle a whole alteration batch with voucher idempotency"},
     {"method": "POST", "path": "/api/tailor/uplift/score", "summary": "Score treatment vs control uplift and calibration"},
+    {"method": "POST", "path": "/api/tailor/uplift/sharded", "summary": "Score chunked cohorts identically to the whole batch"},
+    {"method": "POST", "path": "/api/tailor/rollback/adjudicate", "summary": "Adjudicate per-atelier block rollbacks with pooled-sample guards"},
     {"method": "POST", "path": "/api/tailor/registry/mutate", "summary": "Transition experiment state with WAL optimistic lock"},
     {"method": "POST", "path": "/api/tailor/ledger/snapshot", "summary": "Export atomic fsync + os.replace JSON ledger snapshot"},
     {"method": "POST", "path": "/api/tailor/probe/audit", "summary": "Run offline sensitivity, SRM calibration, and OOD probe"},
@@ -47,6 +51,7 @@ VALIDATION_ERRORS = (
     UpliftValidationError,
     RegistryValidationError,
     ProbeValidationError,
+    RollbackAdjudicationError,
     StorageContractError,
     KeyError,
     TypeError,
@@ -145,7 +150,10 @@ def make_request_handler(orchestrator: TailorFitOrchestrator) -> type[BaseHTTPRe
                     "/api/tailor/layers/arbitrate": self._handle_arbitrate,
                     "/api/tailor/srm/inspect": self._handle_srm_inspect,
                     "/api/tailor/breaker/evaluate": lambda data: orchestrator.evaluate_alteration_guard(data),
+                    "/api/tailor/breaker/batch": lambda data: orchestrator.evaluate_alteration_batch(data),
                     "/api/tailor/uplift/score": self._handle_uplift,
+                    "/api/tailor/uplift/sharded": self._handle_sharded_uplift,
+                    "/api/tailor/rollback/adjudicate": lambda data: orchestrator.adjudicate_rollbacks(data),
                     "/api/tailor/registry/mutate": lambda data: orchestrator.transition_experiment(data),
                     "/api/tailor/ledger/snapshot": self._handle_snapshot,
                     "/api/tailor/probe/audit": self._handle_probe,
@@ -201,6 +209,15 @@ def make_request_handler(orchestrator: TailorFitOrchestrator) -> type[BaseHTTPRe
             if "control" not in body or "treatment" not in body:
                 raise UpliftValidationError("Missing required fields: control and treatment")
             return orchestrator.run_uplift_analysis(body["control"], body["treatment"])
+
+        def _handle_sharded_uplift(self, body: dict[str, Any]) -> dict[str, Any]:
+            if "control_shards" not in body or "treatment_shards" not in body:
+                raise UpliftValidationError(
+                    "Missing required fields: control_shards and treatment_shards"
+                )
+            return orchestrator.run_sharded_uplift(
+                body["control_shards"], body["treatment_shards"]
+            )
 
         def _handle_snapshot(self, body: dict[str, Any]) -> dict[str, Any]:
             filename = str(body.get("filename", "ledger_snapshot.json")).strip()

@@ -1,0 +1,30 @@
+{
+  "job_id": "ADJ-2026-12-09",
+  "evidences": [
+    {
+      "atelier_id": "ATELIER_SANLITUN_02",
+      "exp_id": "EXP_SAVILE_ARMHOLE_V2",
+      "block_id": "BLK_HIGH_ARMHOLE_SLIM",
+      "control_orders": 4,
+      "control_alterations": 0,
+      "treatment_orders": 8,
+      "treatment_alterations": 0,
+      "treatment_fit_successes": 8,
+      "control_fit_successes": 4
+    },
+    {
+      "atelier_id": "ATELIER_ZHUJIANG_03",
+      "exp_id": "EXP_SAVILE_ARMHOLE_V2",
+      "block_id": "BLK_HIGH_ARMHOLE_SLIM",
+      "control_orders": 40,
+      "control_alterations": 2,
+      "treatment_orders": 40,
+      "treatment_alterations": 8,
+      "treatment_fit_successes": 32,
+      "control_fit_successes": 38,
+      "borrowed_orders": 400,
+      "borrowed_alterations": 4,
+      "borrowed_source_count": 2
+    }
+  ]
+}

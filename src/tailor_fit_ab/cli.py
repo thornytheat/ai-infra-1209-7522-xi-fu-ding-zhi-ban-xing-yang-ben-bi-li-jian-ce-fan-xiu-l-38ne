@@ -52,6 +52,19 @@ def _build_parser() -> argparse.ArgumentParser:
     eval_p.add_argument("--input-json", help="Path to JSON uplift cohort payload")
     eval_p.add_argument("--cohort-key", default="healthy", choices=["healthy", "empty_treatment", "all_negative"])
 
+    batch_p = sub.add_parser("breaker-batch", help="Settle a whole alteration batch (voucher-idempotent retries)")
+    batch_p.add_argument("--input-json", help="Path to JSON batched breaker payload")
+    batch_p.add_argument("--batch-id", default="CLI-BATCH-001")
+    batch_p.add_argument("--voucher", help="Idempotency voucher reused across timed-out retries")
+    batch_p.add_argument("--exp-id", default="EXP_SAVILE_ARMHOLE_V2")
+    batch_p.add_argument("--candidate-block", default="BLK_HIGH_ARMHOLE_SLIM")
+
+    shard_p = sub.add_parser("uplift-sharded", help="Score chunked cohorts identically to the whole batch")
+    shard_p.add_argument("--input-json", help="Path to JSON payload with control_shards/treatment_shards")
+
+    adj_p = sub.add_parser("adjudicate", help="Decide which atelier pattern blocks roll back")
+    adj_p.add_argument("--input-json", help="Path to JSON atelier evidence payload")
+
     return parser
 
 
@@ -119,6 +132,38 @@ def _execute_command(args: argparse.Namespace) -> dict[str, Any]:
             control_dict = pair["control"]
             treatment_dict = pair["treatment"]
         return orch.run_uplift_analysis(control_dict, treatment_dict)
+
+    if args.command == "breaker-batch":
+        if args.input_json:
+            payload = load_json_resource(Path(args.input_json))
+            payload.setdefault("batch_id", args.batch_id)
+            payload.setdefault("exp_id", args.exp_id)
+            payload.setdefault("candidate_block", args.candidate_block)
+            if args.voucher:
+                payload.setdefault("voucher", args.voucher)
+        else:
+            payload = {
+                "batch_id": args.batch_id,
+                "voucher": args.voucher,
+                "exp_id": args.exp_id,
+                "candidate_block": args.candidate_block,
+                "observations": [
+                    {"order_id": "ORD-BATCH-1", "alteration_rate": 0.042},
+                    {"order_id": "ORD-BATCH-2", "alteration_rate": 0.038},
+                ],
+            }
+        return orch.evaluate_alteration_batch(payload)
+
+    if args.command == "uplift-sharded":
+        if not args.input_json:
+            raise ValueError("uplift-sharded requires --input-json")
+        doc = load_json_resource(Path(args.input_json))
+        return orch.run_sharded_uplift(doc["control_shards"], doc["treatment_shards"])
+
+    if args.command == "adjudicate":
+        if not args.input_json:
+            raise ValueError("adjudicate requires --input-json")
+        return orch.adjudicate_rollbacks(load_json_resource(Path(args.input_json)))
 
     raise ValueError(f"Unsupported CLI command: {args.command}")
 

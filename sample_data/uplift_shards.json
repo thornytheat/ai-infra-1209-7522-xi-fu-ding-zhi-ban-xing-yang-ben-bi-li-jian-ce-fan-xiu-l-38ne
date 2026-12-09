@@ -1,0 +1,11 @@
+{
+  "control_shards": [
+    {"cohort_name": "control_classic", "fit_successes": 60, "alterations": 6, "total_orders": 70, "predicted_probs": [0.09, 0.08, 0.09], "actual_labels": [0, 0, 0]},
+    {"cohort_name": "control_classic", "fit_successes": 0, "alterations": 0, "total_orders": 0},
+    {"cohort_name": "control_classic", "fit_successes": 122, "alterations": 12, "total_orders": 130, "predicted_probs": [0.07, 0.08, 0.09, 0.08, 0.09, 0.07, 0.08], "actual_labels": [0, 0, 0, 0, 0, 0, 1]}
+  ],
+  "treatment_shards": [
+    {"cohort_name": "high_armhole_taper", "fit_successes": 191, "alterations": 9, "total_orders": 200, "predicted_probs": [0.05, 0.04, 0.06, 0.05, 0.04], "actual_labels": [0, 0, 0, 0, 0]},
+    {"cohort_name": "high_armhole_taper", "fit_successes": 0, "alterations": 0, "total_orders": 0}
+  ]
+}

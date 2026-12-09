@@ -46,3 +46,19 @@
   - `TELEMETRY_ZNORM_OOD`：Welford 标准化偏移超限
   - `STALE_REVISION_CONFLICT`：乐观锁版本号过期
   - `DEGRADED_STORAGE_FALLBACK`：主库路径被阻塞或不可写，已自动切换至临时目录 SQLite 库
+  - `STALE_VERSION_EVIDENCE_FENCED`：旧版晚到评估/证据被版本围栏隔离，不得叫停现用版型
+
+### 1.6 分批一致性与凭证幂等契约
+- **分批等价**：`TailorUpliftEvaluator.evaluate_sharded` 与 `AlterFaultBreaker.evaluate_batch` 的聚合原语满足结合律与交换律；任意拆批、乱序或夹入空片均与整批结算逐位一致。
+  - 计数与校准使用整数定点累加（`CALIBRATION_SCALE = 1e6`），避免浮点累积漂移。
+  - 返修率按样本加权聚合：`Σ(rate_i · n_i) / Σ n_i`，不在单笔层面判定整批熔断。
+- **版本围栏**：评估携带 `observed_rev`/`observed_config_hash`，低于现用版本或哈希不一致时被围栏（`stale_fenced=True`），不触发告警、不回切现用版型；批内过期样本计入 `ignored_stale_orders` 后忽略。
+- **凭证幂等**：同批超时重试复用 `voucher`（`compute_voucher_id(batch_id, order_id, event_type)`）时返回首条台账记录（相同 `seq_no`/`entry_hash`，`idempotent_replay=True`），不追加重复帧。
+- **内存上限**：聚合状态为固定大小（常数计数器 + `O(num_bins)` 直方图），十万单额外峰值内存 < 16 MB。
+
+### 1.7 门店回切裁决契约 (`suit_rollback_adjudicator`)
+- 裁决优先级（先命中先返回）：
+  1. 版本围栏：过期修订证据 → `FENCED_STALE`，不参与回切。
+  2. 本地尖峰优先：本地返修率超阈值 → `ROLLBACK`，借店/合并样本**不得掩盖**本地尖峰。
+  3. 小店立即裁决：本地对照样本不足时不等待 → `CONTINUE_LOCAL_CAUTIOUS`（借店样本仅作佐证时为 `CONTINUE_POOLED_CORROBORATED`）。
+  4. 样本充足：超阈值回切，否则继续。

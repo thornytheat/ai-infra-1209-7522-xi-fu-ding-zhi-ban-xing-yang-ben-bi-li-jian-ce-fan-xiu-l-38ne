@@ -25,6 +25,9 @@ class LedgerRecord:
     recorded_utc: str
     prev_hash: str
     entry_hash: str
+    voucher: str | None = None
+    idempotent_replay: bool = False
+    stale_fenced: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -38,6 +41,9 @@ class LedgerRecord:
             "recorded_utc": self.recorded_utc,
             "prev_hash": self.prev_hash,
             "entry_hash": self.entry_hash,
+            "voucher": self.voucher,
+            "idempotent_replay": self.idempotent_replay,
+            "stale_fenced": self.stale_fenced,
         }
 
 
